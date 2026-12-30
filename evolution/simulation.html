@@ -23,7 +23,7 @@ cy = c.height / 2;
 const arena_bounds = [cx/2, cy*0.1, c.width-cx/2-cy*0.1, c.height-cy*0.2]
 
 
-function speedToColor(speed, minSpeed = 0.8, maxSpeed = 1.2) {
+function speedToColor(speed, minSpeed = 0.25, maxSpeed = 10) {
     let t = Math.max(0, Math.min(1, (speed - minSpeed) / (maxSpeed - minSpeed)));
     let r = Math.round(150 + 105 * t);
     let g = Math.round(200 * (1 - t));
@@ -37,6 +37,53 @@ function random_arena_pos() {
     let phi = Math.random()*Math.PI*2;
     return [x,y,phi];
 }
+
+class Food {
+    constructor(x,y,nourish=100) {
+        this.x = x;
+        this.y = y;
+        this.nourish = nourish;
+    }
+    draw_self() {
+        let x = this.x + arena_bounds[0];
+        let y = this.y + arena_bounds[1];
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, 2 * Math.PI);
+        ctx.fillStyle = "rgb(219, 140, 4)";
+        ctx.fill();
+    }
+
+}
+
+let foods = [];
+function spawn_food() {
+    let pos = random_arena_pos();
+    foods.push(new Food(pos[0], pos[1]));
+}
+
+function gaussianSampler(means, stds, bounds) {
+    return means.map((mean, i) => {
+        const [min, max] = bounds[i];
+        const std = stds[i];
+
+        let x;
+
+        do {
+            const u1 = Math.random();
+            const u2 = Math.random();
+
+            const z = Math.sqrt(-2 * Math.log(u1))
+                    * Math.cos(2 * Math.PI * u2);
+
+            x = mean + std * z;
+
+        } while (x < min || x > max);
+
+        return x;
+    });
+}
+
 
 class Blob {
     // Blobs that will populate the arena
@@ -55,18 +102,20 @@ class Blob {
         this.metabolism = metabolism;
         this.goal_x = x;
         this.goal_y = y;
+        this.energy = 100; // when this reaches 0, blob dies (disappears)
+        this.energy_consumption = 0.04 * speed * metabolism; // energy consumed per update
     }
 
     is_in_vision(x, y) {
         // Relative position
         let dx = x - this.x;
         let dy = y - this.y;
-        let distance = Math.sqrt(dx**2 + dy**2); // Distance from blob
+        let distance_squared = (dx**2 + dy**2); // Distance from blob
         let angle = Math.atan2(dy, dx); // Angle toward the point
         
         let angle_diff = Math.atan2(Math.sin(angle - this.phi),Math.cos(angle - this.phi)); // Angular difference, wrapped to [-PI, PI]
 
-        return (distance <= this.vision_range && Math.abs(angle_diff) <= this.vis_angle / 2);
+        return (distance_squared <= this.vision_range**2 && Math.abs(angle_diff) <= this.vis_angle / 2);
     }
 
     set_goal(x,y) {
@@ -161,6 +210,38 @@ class Blob {
         this.y += this.vy;
     }
 
+    find_food() {
+        let closest_food = null;
+        let closest_dist = Infinity;
+
+        for (let food of foods) {
+            if (!this.is_in_vision(food.x, food.y)) continue;
+
+            let dx = food.x - this.x;
+            let dy = food.y - this.y;
+            let dist2 = dx*dx + dy*dy;
+
+            if (dist2 < closest_dist) {
+                closest_dist = dist2;
+                closest_food = food;
+            }
+        }
+
+        return closest_food;
+    }
+
+    get_child() {
+        // Returns a blob object for a child of this blob
+        // size=5, acceleration=0.1, speed=5, vision_range=10, vision_angle=Math.PI/2, metabolism=1
+        //window.alert("Child");
+        let means = [this.size, this.acc, this.speed, this.vision_range, this.vis_angle, this.metabolism];
+        let stds = [0.01, 0.05, 0.1, 10, 0.01, 0.01];
+        let bounds = [[3,10], [0.05,0.25], [0.25,10], [30,150], [Math.PI/2, Math.PI*1.5], [0.5,2]];
+        let properties = gaussianSampler(means, stds, bounds)
+        //window.alert(properties);
+        return new Blob(this.x, this.y, this.phi, ...properties);
+    }
+
     draw_self() {
         let x = this.x + arena_bounds[0];
         let y = this.y + arena_bounds[1];
@@ -185,6 +266,14 @@ class Blob {
     }
 }
 
+function delete_blob(blob) {
+    let index = blobs.indexOf(blob);
+
+    if (index !== -1) {
+        blobs.splice(index, 1);
+    }
+}
+
 function drawArena() {
     // Draw the arena where the blobs will move.
     ctx.fillStyle = "lightgrey";
@@ -201,6 +290,12 @@ function draw() {
 
     drawArena();
 
+
+    // Draw foods
+    foods.forEach(food => {
+        food.draw_self();
+    });
+
     // Draw blobs
     blobs.forEach(blob => {
         blob.draw_self();
@@ -211,15 +306,30 @@ function draw() {
 
 // Initialize
 let blobs = [];
-for (i=0; i<5; i++) {
+for (i=0; i<20; i++) {
     let pos = random_arena_pos();
-    let speed = Math.random()*0.4+0.8;
+    let speed = Math.random()*0+0.5;
     let blob = new Blob(pos[0], pos[1], pos[2], 5, 0.1, speed, 75, Math.PI*0.75, 1);
     pos = random_arena_pos();
     blob.goal_x = pos[0];
     blob.goal_y = pos[1];
     blobs.push(blob);
+
+    spawn_food();
 }
+
+for (i=0; i<50; i++) {
+    let pos = random_arena_pos();
+    let speed = Math.random()*1+7;
+    let blob = new Blob(pos[0], pos[1], pos[2], 5, 0.1, speed, 75, Math.PI*0.75, 1);
+    pos = random_arena_pos();
+    blob.goal_x = pos[0];
+    blob.goal_y = pos[1];
+    blobs.push(blob);
+
+    spawn_food();
+}
+
 
 
 function run() {
@@ -227,11 +337,35 @@ function run() {
     if (SIMULATION_ON == false) {
         return;
     }
-    // Move blobs
+    // Run blobs
     blobs.forEach(blob => {
+
+        // Check if food is in FOV, if so, update goal
+        let food = blob.find_food();
+        if (food !== null) {
+            blob.set_goal(food.x, food.y);
+            let dx = food.x - blob.x;
+            let dy = food.y - blob.y;
+            // Check whether the blob has reached the food
+            if (dx*dx + dy*dy < (blob.size + 4)**2) {
+                blob.energy = Math.min(100,food.nourish+blob.energy);
+                foods.splice(foods.indexOf(food), 1);
+                blobs.push(blob.get_child());
+                let new_goal = random_arena_pos();
+                blob.set_goal(new_goal[0], new_goal[1]);
+            }
+        }
+
         blob.turn_towards_goal();
         blob.move_towards_goal();
         blob.move();
+        blob.energy -= blob.energy_consumption;
+        // Check if blob is dead
+        if (blob.energy <= 0) {
+            delete_blob(blob);
+        };
+        
+
     });
     
 }
@@ -240,6 +374,7 @@ function run() {
 SIMULATION_ON = true;
 setInterval(draw, 10);
 setInterval(run, 10);
+setInterval(spawn_food, 50);
 
 </script>
 </body>
