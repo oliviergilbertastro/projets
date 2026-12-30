@@ -20,7 +20,14 @@ c.height = window.innerHeight;
 cx = c.width / 2;
 cy = c.height / 2;
 
-const arena_bounds = [cx/2, cy*0.1, c.width-cx/2-cy*0.1, c.height-cy*0.2]
+const PANEL_WIDTH = 280;
+
+const arena_bounds = [
+    PANEL_WIDTH + 20,
+    cy * 0.1,
+    c.width - PANEL_WIDTH - 40,
+    c.height - cy * 0.2
+];
 
 
 function speedToColor(speed, minSpeed = 0.25, maxSpeed = 10) {
@@ -103,7 +110,19 @@ class Blob {
         this.goal_x = x;
         this.goal_y = y;
         this.energy = 100; // when this reaches 0, blob dies (disappears)
-        this.energy_consumption = 0.04 * speed * metabolism; // energy consumed per update
+        this.energy_consumption = 0.04 * Math.sqrt(speed) * metabolism + 0.01 * size/5; // energy consumed per update
+    }
+
+    get_child() {
+        // Returns a blob object for a child of this blob
+        // size=5, acceleration=0.1, speed=5, vision_range=10, vision_angle=Math.PI/2, metabolism=1
+        //window.alert("Child");
+        let means = [this.size, this.acc, this.speed, this.vision_range, this.vis_angle, this.metabolism];
+        let stds = [0.5, 0.05, 0.25, 5, 0.1, 0.1];
+        let bounds = [[3,10], [0.05,0.25], [0.1,10], [30,150], [Math.PI/2, Math.PI*1.5], [0.5,4]];
+        let properties = gaussianSampler(means, stds, bounds)
+        //window.alert(properties);
+        return new Blob(this.x, this.y, this.phi, ...properties);
     }
 
     is_in_vision(x, y) {
@@ -230,34 +249,23 @@ class Blob {
         return closest_food;
     }
 
-    get_child() {
-        // Returns a blob object for a child of this blob
-        // size=5, acceleration=0.1, speed=5, vision_range=10, vision_angle=Math.PI/2, metabolism=1
-        //window.alert("Child");
-        let means = [this.size, this.acc, this.speed, this.vision_range, this.vis_angle, this.metabolism];
-        let stds = [0.01, 0.05, 0.1, 10, 0.01, 0.01];
-        let bounds = [[3,10], [0.05,0.25], [0.25,10], [30,150], [Math.PI/2, Math.PI*1.5], [0.5,2]];
-        let properties = gaussianSampler(means, stds, bounds)
-        //window.alert(properties);
-        return new Blob(this.x, this.y, this.phi, ...properties);
-    }
-
     draw_self() {
         let x = this.x + arena_bounds[0];
         let y = this.y + arena_bounds[1];
-    
-        // Vision range
-        let angle1 = this.phi - this.vis_angle / 2;
-        let angle2 = this.phi + this.vis_angle / 2;
-        ctx.beginPath();
-        ctx.arc(x, y, this.vision_range, this.phi-this.vis_angle/2, this.phi+this.vis_angle/2);
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + this.vision_range * Math.cos(angle1),y + this.vision_range * Math.sin(angle1));
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + this.vision_range * Math.cos(angle2),y + this.vision_range * Math.sin(angle2));
-        ctx.strokeStyle = "black";
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        if (showVision) {
+            // Vision range
+            let angle1 = this.phi - this.vis_angle / 2;
+            let angle2 = this.phi + this.vis_angle / 2;
+            ctx.beginPath();
+            ctx.arc(x, y, this.vision_range, this.phi-this.vis_angle/2, this.phi+this.vis_angle/2);
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + this.vision_range * Math.cos(angle1),y + this.vision_range * Math.sin(angle1));
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + this.vision_range * Math.cos(angle2),y + this.vision_range * Math.sin(angle2));
+            ctx.strokeStyle = "black";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
 
         ctx.beginPath();
         ctx.arc(x, y, this.size, 0, 2 * Math.PI);
@@ -283,6 +291,319 @@ function drawArena() {
     ctx.strokeRect(arena_bounds[0]-5, arena_bounds[1]-5, arena_bounds[2]+10, arena_bounds[3]+10);
 }
 
+function drawHistogram(title, initial, current, x, y, w, h, min, max) {
+
+    const bins = 25;
+    const counts_initial = new Array(bins).fill(0);
+    const counts_current = new Array(bins).fill(0);
+
+    // Populate histograms
+    for (let value of initial) {
+        let bin = Math.floor((value - min) / (max - min) * bins);
+        bin = Math.max(0, Math.min(bins - 1, bin));
+        counts_initial[bin]++;
+    }
+
+    for (let value of current) {
+        let bin = Math.floor((value - min) / (max - min) * bins);
+        bin = Math.max(0, Math.min(bins - 1, bin));
+        counts_current[bin]++;
+    }
+
+    // Normalize to fractions of each population
+    const norm_initial = counts_initial.map(v =>
+        initial.length ? v / initial.length : 0
+    );
+
+    const norm_current = counts_current.map(v =>
+        current.length ? v / current.length : 0
+    );
+
+    const max_count = Math.max(
+        ...norm_initial,
+        ...norm_current,
+        0.01
+    );
+
+    // Panel background
+    ctx.fillStyle = "rgb(55,55,55)";
+    ctx.fillRect(x, y, w, h);
+
+    // Title
+    ctx.fillStyle = "white";
+    ctx.font = "15px Arial";
+    ctx.fillText(title, x + 8, y + 19);
+
+    // Legend
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "lightgrey";
+    ctx.fillRect(x + 8, y + 28, 9, 9);
+
+    ctx.fillStyle = "white";
+    ctx.font = "10px Arial";
+    ctx.fillText("Initial", x + 21, y + 37);
+
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = "deepskyblue";
+    ctx.fillRect(x + 75, y + 28, 9, 9);
+
+
+    ctx.fillStyle = "white";
+    ctx.fillText("Current", x + 88, y + 37);
+    ctx.globalAlpha = 1;
+
+    // Histogram dimensions
+    const graph_x = x + 8;
+    const graph_y = y + 48;
+    const graph_w = w - 16;
+    const graph_h = h - 65;
+    const bin_width = graph_w / bins;
+
+    for (let i = 0; i < bins; i++) {
+
+        const bar_width = bin_width * 0.42;
+
+        const h1 = norm_initial[i] / max_count * graph_h;
+        const h2 = norm_current[i] / max_count * graph_h;
+
+        // Initial population
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "lightgrey";
+        ctx.fillRect(
+            graph_x + i * bin_width,
+            graph_y + graph_h - h1,
+            bin_width,
+            h1
+        );
+
+        // Current population (overlaid)
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = "deepskyblue";
+        ctx.fillRect(
+            graph_x + i * bin_width,
+            graph_y + graph_h - h2,
+            bin_width,
+            h2
+        );
+
+        // Reset transparency
+        ctx.globalAlpha = 1;
+    }
+
+    // X-axis
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(graph_x, graph_y + graph_h);
+    ctx.lineTo(graph_x + graph_w, graph_y + graph_h);
+    ctx.stroke();
+
+    // Range labels
+    ctx.font = "10px Arial";
+    ctx.fillStyle = "white";
+    ctx.textAlign = "left";
+    ctx.fillText(min.toFixed(2), graph_x, y + h - 4);
+    ctx.textAlign = "right";
+    ctx.fillText(max.toFixed(2), graph_x + graph_w, y + h - 4);
+    ctx.textAlign = "left";
+}
+
+function drawDashboard() {
+
+    const x = 10;
+    const y = 145;
+    const w = PANEL_WIDTH - 20;
+    const gap = 8;
+    const h = (c.height - y - 20 - 2*gap) / 3;
+
+    drawHistogram(
+        "Speed",
+        initial_properties.speed,
+        blobs.map(b => b.speed),
+        x, y, w, h,
+        0.25, 10
+    );
+
+    drawHistogram(
+        "Vision range",
+        initial_properties.vision_range,
+        blobs.map(b => b.vision_range),
+        x, y + h + gap, w, h,
+        30, 150
+    );
+
+    drawHistogram(
+        "Metabolism",
+        initial_properties.metabolism,
+        blobs.map(b => b.metabolism),
+        x, y + 2*(h + gap), w, h,
+        0.5, 2
+    );
+}
+
+let foodSpawnRate = 1; // foods per second
+let showVision = true;
+
+let slider = {
+    x: 0,
+    y: 0,
+    w: 180,
+    h: 12
+};
+
+const visionToggle = {
+    x: 15,
+    y: 105,
+    w: 40,
+    h: 20
+};
+
+let dragging_slider = false;
+
+function drawControls() {
+
+    // Blob counter
+    ctx.fillStyle = "white";
+    ctx.font = "bold 22px Arial";
+    ctx.textAlign = "left";
+
+    ctx.fillText(`Blobs: ${blobs.length}`, 15, 30);
+
+
+    // Food spawn rate
+    slider.x = 15;
+    slider.y = 70;
+    slider.w = 220;
+    slider.h = 12;
+
+    ctx.font = "14px Arial";
+    ctx.fillStyle = "white";
+
+    ctx.fillText(
+        `Food spawn rate: ${foodSpawnRate.toFixed(1)}/s`,
+        15, 55
+    );
+
+    // Slider background
+    ctx.fillStyle = "grey";
+    ctx.fillRect(
+        slider.x,
+        slider.y,
+        slider.w,
+        slider.h
+    );
+
+    // Slider filled portion
+    const t = foodSpawnRate / 40;
+
+    ctx.fillStyle = "deepskyblue";
+    ctx.fillRect(
+        slider.x,
+        slider.y,
+        t * slider.w,
+        slider.h
+    );
+
+    // Slider knob
+    ctx.beginPath();
+    ctx.arc(
+        slider.x + t * slider.w,
+        slider.y + slider.h/2,
+        8, 0, 2*Math.PI
+    );
+    ctx.fillStyle = "white";
+    ctx.fill();
+
+
+    // Vision toggle
+    visionToggle.x = 15;
+    visionToggle.y = 105;
+
+    ctx.fillStyle = "white";
+    ctx.font = "14px Arial";
+    ctx.fillText("Vision arcs", 15, 120);
+
+    // Toggle background
+    ctx.fillStyle = showVision ? "deepskyblue" : "grey";
+
+    ctx.beginPath();
+    ctx.roundRect(
+        visionToggle.x + 100,
+        visionToggle.y,
+        visionToggle.w,
+        visionToggle.h,
+        10
+    );
+    ctx.fill();
+
+    // Toggle knob
+    ctx.beginPath();
+    ctx.arc(
+        visionToggle.x + 100 + (showVision ? 29 : 11),
+        visionToggle.y + 10,
+        7, 0, 2*Math.PI
+    );
+
+    ctx.fillStyle = "white";
+    ctx.fill();
+
+    ctx.textAlign = "left";
+}
+
+function updateSlider(mouseX) {
+
+    let t = (mouseX - slider.x) / slider.w;
+    t = Math.max(0, Math.min(1, t));
+
+    foodSpawnRate = t * 40;
+}
+
+c.addEventListener("pointerdown", e => {
+
+    const rect = c.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    // Food slider
+    if (
+        mouseX >= slider.x - 10 &&
+        mouseX <= slider.x + slider.w + 10 &&
+        mouseY >= slider.y - 10 &&
+        mouseY <= slider.y + slider.h + 10
+    ) {
+        dragging_slider = true;
+        c.setPointerCapture(e.pointerId);
+        updateSlider(mouseX);
+        return;
+    }
+
+    // Vision toggle
+    if (
+        mouseX >= visionToggle.x + 100 &&
+        mouseX <= visionToggle.x + 100 + visionToggle.w &&
+        mouseY >= visionToggle.y &&
+        mouseY <= visionToggle.y + visionToggle.h
+    ) {
+        showVision = !showVision;
+    }
+});
+
+c.addEventListener("pointermove", e => {
+
+    if (!dragging_slider) return;
+
+    const rect = c.getBoundingClientRect();
+    updateSlider(e.clientX - rect.left);
+});
+
+c.addEventListener("pointerup", () => {
+    dragging_slider = false;
+});
+
+c.addEventListener("pointercancel", () => {
+    dragging_slider = false;
+});
+
 // Animation
 function draw() {
     ctx.fillStyle = "rgb(76,76,76)";
@@ -300,7 +621,9 @@ function draw() {
     blobs.forEach(blob => {
         blob.draw_self();
     });
-
+    // Draw interface
+    drawDashboard();
+    drawControls();
 
 }
 
@@ -314,28 +637,42 @@ for (i=0; i<20; i++) {
     blob.goal_x = pos[0];
     blob.goal_y = pos[1];
     blobs.push(blob);
-
-    spawn_food();
 }
 
-for (i=0; i<50; i++) {
+for (i=0; i<1000; i++) {
     let pos = random_arena_pos();
-    let speed = Math.random()*1+7;
-    let blob = new Blob(pos[0], pos[1], pos[2], 5, 0.1, speed, 75, Math.PI*0.75, 1);
+    let speed = Math.random()*9+1;
+    let acc = Math.random()*0.1+0.05;
+    let size = Math.random()*5+2;
+    let vision_range = Math.random()*100+25
+    let metabolism = Math.random()*3+0.5
+    let blob = new Blob(pos[0], pos[1], pos[2], size, acc, speed, vision_range, Math.PI*0.75, metabolism);
     pos = random_arena_pos();
     blob.goal_x = pos[0];
     blob.goal_y = pos[1];
     blobs.push(blob);
-
-    spawn_food();
 }
 
+// Save the initial population's properties
+const initial_properties = {
+    speed: blobs.map(b => b.speed),
+    vision_range: blobs.map(b => b.vision_range),
+    metabolism: blobs.map(b => b.metabolism)
+};
 
+let food_spawn_accumulator = 0;
 
 function run() {
     // Run the simulation
     if (SIMULATION_ON == false) {
         return;
+    }
+    // Spawn food according to the selected rate
+    food_spawn_accumulator += foodSpawnRate * 0.01;
+
+    while (food_spawn_accumulator >= 1) {
+        spawn_food();
+        food_spawn_accumulator--;
     }
     // Run blobs
     blobs.forEach(blob => {
@@ -374,7 +711,6 @@ function run() {
 SIMULATION_ON = true;
 setInterval(draw, 10);
 setInterval(run, 10);
-setInterval(spawn_food, 50);
 
 </script>
 </body>
