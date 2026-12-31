@@ -346,11 +346,11 @@ function drawHistogram(title, initial, current, x, y, w, h, min, max) {
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = "deepskyblue";
     ctx.fillRect(x + 75, y + 28, 9, 9);
+    ctx.globalAlpha = 1;
 
 
     ctx.fillStyle = "white";
     ctx.fillText("Current", x + 88, y + 37);
-    ctx.globalAlpha = 1;
 
     // Histogram dimensions
     const graph_x = x + 8;
