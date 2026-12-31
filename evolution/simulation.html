@@ -629,9 +629,9 @@ function draw() {
 
 // Initialize
 let blobs = [];
-for (i=0; i<20; i++) {
+for (i=0; i<0; i++) {
     let pos = random_arena_pos();
-    let speed = Math.random()*0+0.5;
+    let speed = 5;
     let blob = new Blob(pos[0], pos[1], pos[2], 5, 0.1, speed, 75, Math.PI*0.75, 1);
     pos = random_arena_pos();
     blob.goal_x = pos[0];
@@ -639,7 +639,7 @@ for (i=0; i<20; i++) {
     blobs.push(blob);
 }
 
-for (i=0; i<10; i++) {
+for (i=0; i<500; i++) {
     let pos = random_arena_pos();
     let speed = Math.random()*9+1;
     let acc = Math.random()*0.1+0.05;
